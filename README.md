@@ -24,6 +24,8 @@ A fast "survivors"-style arcade game with a neon pixel-art look. Your weapons fi
 - **3 bosses**: SEGFAULT, KERNEL PANIC and BLUE SCREEN, each with bullet rings, charge attacks and summons.
 - **Swarm events**, plus healing fish 🐟, magnets 🧲 and screen-clearing bombs 💣.
 - **Endless mode** after you win.
+- **6 zones that change every 5 levels:** Neon Grid, Cyber Forest (healing mushrooms), Lava Core (erupting geysers), Frozen Server (slippery ice), Vapor Beach (gold coins) and The Void (meteor strikes). Each has its own floor, scenery and ambient effects, and once reached it unlocks as a harder starting zone that pays more gold.
+- **🐱 Cat Closet:** dress up your cat with 8 fur colors, 8 hats, face items, 6 outfits (capes, hoodies, armor, a space helmet), 5 movement trails and pet companions. Some items are unlocked by beating bosses, reaching zones or winning a run.
 - **Permanent upgrade shop:** spend the gold from each run on lasting stat boosts and a one-time revive.
 - **End-of-run stats** with a damage breakdown for every weapon.
 - **Synthwave soundtrack and sound effects**, generated live with the Web Audio API.
@@ -47,6 +49,8 @@ src/
 ├── main.js     # boot, game loop, HUD, save data
 ├── game.js     # world simulation: player, enemies, bosses, weapons, pickups, rendering
 ├── data.js     # balance tables (weapons, passives, enemies, spawn director, shop)
+├── zones.js    # six themed maps: floors, props, ambient particles, hazards
+├── cosmetics.js# Cat Closet: furs, hats, outfits, trails, pets + sprite compositing
 ├── sprites.js  # pixel-art sprite maps + prerendering
 ├── audio.js    # synthesized SFX + sequenced synthwave music
 ├── input.js    # keyboard, touch joystick, gamepad

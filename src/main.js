@@ -1,9 +1,11 @@
 import { buildSprites, S } from './sprites.js';
-import { Game, drawFloor } from './game.js';
+import { Game } from './game.js';
 import { WEAPONS, PASSIVES, SHOP, SHOP_MAX, RUN_LENGTH, BOSS_TIMES } from './data.js';
 import { Sound } from './audio.js';
 import { Input } from './input.js';
 import { makeUI } from './ui.js';
+import { ZONES, drawZoneFloor } from './zones.js';
+import { buildCat, buildPet, DEFAULT_EQUIP, itemDef, owns } from './cosmetics.js';
 
 buildSprites();
 const cv = document.getElementById('game');
@@ -20,13 +22,23 @@ addEventListener('resize', resize); resize();
 
 // ---------------------------------------------------------------- persistent meta
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
-const meta = Object.assign({ gold: 0, levels: {}, best: null, runs: 0 }, load('np_meta', {}));
+const meta = Object.assign({ gold: 0, levels: {}, best: null, runs: 0, owned: {}, equip: { ...DEFAULT_EQUIP }, bestZone: 0, wins: 0, bossKills: 0 }, load('np_meta', {}));
+meta.equip = Object.assign({ ...DEFAULT_EQUIP }, meta.equip);
+function refreshCat() { S.cat = buildCat(meta.equip); S.pet = buildPet(meta.equip.pet); }
+refreshCat();
 const opts = Object.assign({ shake: true, dmgNums: true }, load('np_opts', {}));
 const saveMeta = () => { try { localStorage.setItem('np_meta', JSON.stringify(meta)); } catch {} };
 
 let game = null, state = 'title', time = 0;
 const ui = makeUI({
   start, resume, quit, endless,
+  play() { if (meta.bestZone > 0) ui.zoneSelect(meta, z => start(z)); else start(0); },
+  buyItem(slot, id) {
+    const def = itemDef(slot, id); if (!def) return false;
+    if (owns(meta, slot, id)) { meta.equip[slot] = id; saveMeta(); refreshCat(); return 'equip'; }
+    if (def.unlock || meta.gold < def.cost) return false;
+    meta.gold -= def.cost; meta.owned[slot + ':' + id] = true; meta.equip[slot] = id; saveMeta(); refreshCat(); return 'buy';
+  },
   getOpt: k => opts[k], setOpt: (k, v) => { opts[k] = v; localStorage.setItem('np_opts', JSON.stringify(opts)); if (game) game.opts = opts; },
   buy(id) {
     const s = SHOP[id], l = meta.levels[id] || 0, max = s.max || SHOP_MAX, c = s.cost(l);
@@ -37,6 +49,8 @@ const ui = makeUI({
     state = 'over';
     const add = sum.gold - (game._paid || 0); game._paid = sum.gold; sum.gold = add;
     meta.gold += add; meta.runs++;
+    if (!game._counted) { game._counted = true; meta.bossKills += sum.bosses || 0; if (sum.won) meta.wins++; }
+    meta.bestZone = Math.max(meta.bestZone || 0, sum.zone || 0);
     const better = !meta.best || sum.time > meta.best.time || (sum.won && !meta.best.won);
     if (better) meta.best = { time: sum.time, level: sum.level, kills: sum.kills, won: sum.won };
     saveMeta();
@@ -45,11 +59,12 @@ const ui = makeUI({
   },
 });
 
-function start() {
+function start(zone = 0) {
   Sound.init(); Sound.startMusic(.4); Sound.setIntensity(.4);
-  game = new Game(meta, ui); game.opts = opts;
+  refreshCat();
+  game = new Game(meta, ui, { startZone: typeof zone === 'number' ? zone : 0 }); game.opts = opts;
   state = 'play'; ui.hide(); ui._cards = null;
-  ui.toast('SURVIVE THE SWARM!', '#67e8f9', 2);
+  const z = ZONES[game.zone]; ui.zone(z, game.zone, 0);
 }
 function resume() { state = 'play'; ui.hide(); }
 function quit() { game.dead = true; ui.gameOver(game.summary(false)); }
@@ -115,7 +130,8 @@ function backdrop() {
   const z = zoom * 1.1 * DPR; ctx.save(); ctx.scale(z, z);
   const vw = W / z, vh = H / z, cx = time * 20 - vw / 2, cy = time * 8 - vh / 2;
   ctx.translate(-cx, -cy);
-  drawFloor(ctx, cx, cy, vw, vh, time);
+  const bz = Math.floor(time / 7) % ZONES.length;
+  drawZoneFloor(ctx, cx, cy, vw, vh, time, bz);
   const mx = cx + vw / 2, my = cy + vh / 2;
   for (const b of demoBugs) {
     b.a += b.s * .016; const x = mx + Math.cos(b.a) * b.r, y = my + Math.sin(b.a) * b.r * .6;
@@ -123,13 +139,16 @@ function backdrop() {
     ctx.globalAlpha = .55; ctx.drawImage(img, x - img.width / 2, y - img.height / 2);
   }
   ctx.globalAlpha = 1;
+  const cat = S.cat.r[Math.floor(time * 6) % 2];
+  ctx.drawImage(cat, mx - cat.width / 2, my + 150 - cat.height / 2 + Math.sin(time * 3) * 2);
+  if (S.pet) ctx.drawImage(S.pet.r, mx - 60 - S.pet.r.width / 2, my + 112 + Math.sin(time * 4) * 3);
   ctx.restore();
 }
 
 // ---------------------------------------------------------------- loop
 let last = performance.now();
 function frame(now) {
-  const dt = Math.min(.05, (now - last) / 1000); last = now; time += dt;
+  const dt = Math.max(0, Math.min(.05, (now - last) / 1000)); last = now; time += dt;
   Input.pollPad();
   if (state === 'play' && game) {
     if (Input.took('Escape', 'KeyP')) { state = 'pause'; ui.pause(game); }

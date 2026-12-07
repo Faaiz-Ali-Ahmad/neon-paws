@@ -5,14 +5,14 @@ export const PAL = {
   b: '#60a5fa', B: '#1d4ed8', s: '#94a3b8', S: '#334155', m: '#e879f9', t: '#2dd4bf', T: '#0f766e', x: '#ef4444', n: '#1e293b',
 };
 
-function raw(rows, scale) {
+export function raw(rows, scale) {
   const h = rows.length, w = Math.max(...rows.map(r => r.length));
   const c = document.createElement('canvas'); c.width = w * scale; c.height = h * scale;
   const x = c.getContext('2d');
   rows.forEach((r, j) => { for (let i = 0; i < r.length; i++) { const col = PAL[r[i]]; if (col) { x.fillStyle = col; x.fillRect(i * scale, j * scale, scale, scale); } } });
   return c;
 }
-function baked(src, glow, blur = 8, flip = false) {
+export function baked(src, glow, blur = 8, flip = false) {
   const pad = blur * 2;
   const c = document.createElement('canvas'); c.width = src.width + pad * 2; c.height = src.height + pad * 2;
   const x = c.getContext('2d');
@@ -22,7 +22,7 @@ function baked(src, glow, blur = 8, flip = false) {
   x.shadowBlur = 0; x.drawImage(src, pad, pad);
   return c;
 }
-function white(src) {
+export function white(src) {
   const c = document.createElement('canvas'); c.width = src.width; c.height = src.height;
   const x = c.getContext('2d'); x.drawImage(src, 0, 0); x.globalCompositeOperation = 'source-in'; x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
   return c;
@@ -92,6 +92,8 @@ export function buildSprites() {
   S.magnet = baked(raw(['rr..ss', 'rr..ss', 'rr..ss', 'rr..ss', 'rrrsss', '.rrss.'], 3), '#fb7185', 8);
   S.bomb = baked(raw(['....a', '...a.', '.sss.', 'sssss', 'sswss', 'sssss', '.sss.'], 3), '#fbbf24', 8);
   S.chest = baked(raw(['.aaaaaaaa.', 'aAAAAAAAAa', 'aaaaaaaaaa', 'aAAAwwAAAa', 'aaaawwaaaa', 'aAAAAAAAAa', 'aaaaaaaaaa'], 3), '#fbbf24', 12);
+  S.shroom = baked(raw(['.ggg.', 'gwgwg', 'ggggg', '..w..', '.www.'], 3), '#bef264', 10);
+  S.coin = baked(raw(['.aaa.', 'aAwAa', 'aAAAa', 'aAAAa', '.aaa.'], 3), '#fbbf24', 8);
   S.mine = baked(raw(['.rrr.', 'rrwrr', 'rwwwr', 'rrwrr', '.rrr.'], 3), '#fb7185', 8);
   S.yarn = baked(raw(['.ppp.', 'pPppp', 'ppPpp', 'pppPp', '.ppp.'], 3), '#f472b6', 8);
   S.icons = {

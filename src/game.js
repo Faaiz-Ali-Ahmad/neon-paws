@@ -2,6 +2,8 @@ import { S } from './sprites.js';
 import { WEAPONS, PASSIVES, ENEMIES, spawnTable, BOSS_TIMES, RUN_LENGTH } from './data.js';
 import { Sound } from './audio.js';
 import { Input } from './input.js';
+import { ZONES, zoneAt, loopOf, drawZoneFloor } from './zones.js';
+import { ITEMS } from './cosmetics.js';
 
 const TAU = Math.PI * 2;
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -27,7 +29,7 @@ class Grid {
 }
 
 export class Game {
-  constructor(meta, ui) {
+  constructor(meta, ui, opts = {}) {
     this.meta = meta; this.ui = ui;
     const m = meta.levels;
     const p = this.player = {
@@ -46,6 +48,12 @@ export class Game {
     this.nextElite = 60; this.nextSwarm = 75; this.shake = 0; this.flash = 0; this.slow = 0;
     this.pendingLevels = 0; this.rerolls = 2; this.won = false; this.endless = false; this.dead = false;
     this.cam = { x: 0, y: 0 };
+    this.startZone = opts.startZone || 0; this.zone = this.startZone; this.zoneReached = this.startZone;
+    this.goldMul *= 1 + this.startZone * .2;
+    this.equip = meta.equip || {}; this.trailDef = ITEMS.trail[this.equip.trail] || null;
+    this.hz = { t: 6, warn: [] }; this.ambient = []; this.trail = []; this.trailT = 0; this.coins = 0;
+    this.pet = { x: -40, y: -30, t: 0 }; this.view = { cx: -500, cy: -400, vw: 1000, vh: 800 };
+    this.vel = { x: 0, y: 0 };
     for (let i = 0; i < 10; i++) { const a = i / 10 * TAU; this.spawn('bit', { at: [Math.cos(a) * 330, Math.sin(a) * 330] }); }
   }
   xpFor(l) { return Math.floor(4 + l * 5 + Math.pow(l, 1.7)); }
@@ -58,7 +66,10 @@ export class Game {
     // movement
     const mv = Input.move();
     p.moving = !!(mv.x || mv.y);
-    p.x += mv.x * p.speed * dt; p.y += mv.y * p.speed * dt;
+    const icy = ZONES[this.zone].hazard === 'ice';
+    const k = icy ? Math.min(1, dt * 2.6) : 1;
+    this.vel.x += (mv.x * p.speed - this.vel.x) * k; this.vel.y += (mv.y * p.speed - this.vel.y) * k;
+    p.x += this.vel.x * dt; p.y += this.vel.y * dt;
     if (mv.x) p.face = mv.x > 0 ? 1 : -1;
     if (p.moving) p.anim += dt * 10;
     p.inv -= dt;
@@ -74,6 +85,7 @@ export class Game {
     this.updateShots(dt);
     this.updatePickups(dt);
     this.updateFx(dt);
+    this.updateZone(dt);
 
     if (!this.won && !this.endless && this.t >= RUN_LENGTH && !this.boss) { this.won = true; this.ui.victory(this.summary(true)); Sound.play('win'); }
   }
@@ -106,7 +118,7 @@ export class Game {
     let x, y;
     if (opt.at) [x, y] = opt.at;
     else { const a = Math.random() * TAU, dist = 520 + Math.random() * 80; x = this.player.x + Math.cos(a) * dist; y = this.player.y + Math.sin(a) * dist; }
-    const scale = 1 + min * .32 + (this.endless ? (this.t - RUN_LENGTH) / 60 * .5 : 0);
+    const scale = (1 + min * .32 + (this.endless ? (this.t - RUN_LENGTH) / 60 * .5 : 0)) * (1 + this.startZone * .15) * (1 + loopOf(this.startZone, this.level) * .5);
     const e = {
       type, x, y, r: d.r, hp: d.hp * scale, maxHp: d.hp * scale, speed: d.speed * rand(.9, 1.1), dmg: d.dmg * (1 + min * .08), xp: d.xp,
       kx: 0, ky: 0, ft: 0, anim: Math.random() * 10, hitCd: {}, st: 0, mode: 0, elite: !!opt.elite, dashT: 0, shootT: rand(1, 2.5),
@@ -155,6 +167,7 @@ export class Game {
         if (d2 < rr * rr && d2 > .01) { const d = Math.sqrt(d2), push = (rr - d) / rr; sx += ox / d * push; sy += oy / d * push; }
       }
       const sepK = e.boss ? 10 : 90;
+      if (ZONES[this.zone].hazard === 'ice') { vx *= .8; vy *= .8; }
       e.x += (vx + sx * sepK + e.kx) * dt; e.y += (vy + sy * sepK + e.ky) * dt;
       const kd = Math.pow(.0008, dt); e.kx *= kd; e.ky *= kd;
       if (vx) e.face = vx > 0 ? 1 : -1;
@@ -405,7 +418,9 @@ export class Game {
       const d = Math.hypot(p.x - it.x, p.y - it.y);
       if (d < p.r + 16) {
         this.items.splice(i, 1);
-        if (it.k === 'fish') { const h = 30; p.hp = Math.min(p.maxHp, p.hp + h); this.text(p.x, p.y - 24, '+' + h, '#4ade80', 13); Sound.play('heal'); }
+        if (it.k === 'shroom') { const h = 20; p.hp = Math.min(p.maxHp, p.hp + h); this.text(p.x, p.y - 24, '+' + h, '#bef264', 13); Sound.play('heal'); }
+        else if (it.k === 'coin') { this.coins++; this.text(p.x, p.y - 24, '+1g', '#fbbf24', 11); Sound.play('gem'); }
+        else if (it.k === 'fish') { const h = 30; p.hp = Math.min(p.maxHp, p.hp + h); this.text(p.x, p.y - 24, '+' + h, '#4ade80', 13); Sound.play('heal'); }
         else if (it.k === 'magnet') { for (const g of this.gems) g.pull = true; Sound.play('pick'); this.ui.toast('🧲 MAGNET!', '#fb7185'); }
         else if (it.k === 'bomb') { this.nuke(); }
         else if (it.k === 'chest') { this.openChest(it.big); }
@@ -458,11 +473,62 @@ export class Game {
     this.shake = Math.max(0, this.shake - dt * 40); this.flash = Math.max(0, this.flash - dt * 2.5);
   }
 
+  updateZone(dt) {
+    const p = this.player, z = zoneAt(this.startZone, this.level);
+    if (z !== this.zone) {
+      this.zone = z; this.zoneReached = Math.max(this.zoneReached, Math.min(ZONES.length - 1, this.startZone + Math.floor((this.level - 1) / 5)));
+      this.flash = 1; this.slow = .35; this.shake = 8; this.hz.warn.length = 0; this.ambient.length = 0;
+      const loop = loopOf(this.startZone, this.level);
+      this.ui.zone(ZONES[z], z, loop); Sound.play('chest');
+    }
+    const Z = ZONES[this.zone], v = this.view;
+    // ambient particles around the camera
+    if (Z.ambient && this.ambient.length < 220) {
+      this.ambAcc = (this.ambAcc || 0) + Z.ambient.rate * dt;
+      while (this.ambAcc >= 1) {
+        this.ambAcc--; const a = Z.ambient;
+        this.ambient.push({ x: v.cx + Math.random() * v.vw, y: v.cy + Math.random() * v.vh, vx: (a.vx || 0) + (Math.random() - .5) * 10, vy: a.vy * (.6 + Math.random() * .8), life: a.life, max: a.life, c: a.c[Math.floor(Math.random() * a.c.length)], s: a.size, tw: a.twinkle });
+      }
+    }
+    for (let i = this.ambient.length - 1; i >= 0; i--) { const a = this.ambient[i]; a.x += a.vx * dt; a.y += a.vy * dt; a.life -= dt; if (a.life <= 0) this.ambient.splice(i, 1); }
+    // trail
+    if (this.trailDef && this.trailDef.colors && p.moving) {
+      this.trailT -= dt;
+      if (this.trailT <= 0 && this.trail.length < 160) {
+        this.trailT = .035; const id = this.equip.trail;
+        this.trail.push({ x: p.x - p.face * 14 + (Math.random() - .5) * 10, y: p.y + 10 + (Math.random() - .5) * 8, vx: (Math.random() - .5) * 20, vy: id === 'fire' ? -40 : id === 'bubbles' ? -25 : (Math.random() - .5) * 20,
+          life: .6, max: .6, c: this.trailDef.colors[Math.floor(Math.random() * this.trailDef.colors.length)], s: id === 'bubbles' ? 3 : 3, shape: id === 'hearts' ? 'heart' : id === 'bubbles' ? 'bubble' : 'sq' });
+      }
+    }
+    for (let i = this.trail.length - 1; i >= 0; i--) { const q = this.trail[i]; q.x += q.vx * dt; q.y += q.vy * dt; q.life -= dt; if (q.life <= 0) this.trail.splice(i, 1); }
+    // pet follows
+    const tx = p.x - p.face * 42, ty = p.y - 34;
+    this.pet.x += (tx - this.pet.x) * Math.min(1, dt * 4); this.pet.y += (ty - this.pet.y) * Math.min(1, dt * 4); this.pet.face = p.face;
+    // hazards
+    const H = this.hz; H.t -= dt;
+    const near = (d0, d1) => { const a = Math.random() * TAU, d = d0 + Math.random() * (d1 - d0); return [p.x + Math.cos(a) * d, p.y + Math.sin(a) * d]; };
+    if (Z.hazard === 'shrooms' && H.t <= 0) { H.t = 14; const [x, y] = near(140, 300); this.items.push({ k: 'shroom', x, y, t: 0 }); }
+    if (Z.hazard === 'coins' && H.t <= 0) { H.t = 1.6; if (this.items.filter(i => i.k === 'coin').length < 24) { const [x, y] = near(80, 420); this.items.push({ k: 'coin', x, y, t: 0 }); } }
+    if (Z.hazard === 'geysers' && H.t <= 0) { H.t = 5.5; for (let i = 0; i < 3; i++) { const [x, y] = i ? near(60, 260) : near(0, 60); H.warn.push({ kind: 'geyser', x, y, r: 62, t: 1.3, max: 1.3 }); } }
+    if (Z.hazard === 'meteors' && H.t <= 0) { H.t = 4.2; const [x, y] = near(0, 50); H.warn.push({ kind: 'meteor', x, y, r: 78, t: 1.2, max: 1.2 }); }
+    for (let i = H.warn.length - 1; i >= 0; i--) {
+      const w = H.warn[i]; w.t -= dt;
+      if (w.t > 0) continue;
+      H.warn.splice(i, 1);
+      const dmgE = (w.kind === 'meteor' ? 220 : 90) * (1 + this.level * .05);
+      for (const e of [...this.enemies]) { const d = Math.hypot(e.x - w.x, e.y - w.y); if (d < w.r + e.r) this.damage(e, e.boss ? dmgE * .3 : dmgE, null, (e.x - w.x) / (d || 1) * 300, (e.y - w.y) / (d || 1) * 300); }
+      if (Math.hypot(p.x - w.x, p.y - w.y) < w.r) this.hurtPlayer(w.kind === 'meteor' ? 24 : 16);
+      this.burst(w.x, w.y, w.kind === 'meteor' ? '#c4b5fd' : '#fb923c', 34, 260); this.burst(w.x, w.y, '#fbbf24', 14, 160);
+      this.fx.push({ k: 'ring', x: w.x, y: w.y, r: 0, max: w.r * 1.2, t: .35, c: w.kind === 'meteor' ? '#a78bfa' : '#fb923c' });
+      this.shake = Math.max(this.shake, w.kind === 'meteor' ? 12 : 6); Sound.play('boom');
+    }
+  }
+
   summary(won) {
     const mins = this.t / 60;
-    const gold = Math.floor((this.kills / 6 + mins * 6 + this.bossesKilled * 60 + (won ? 150 : 0) + (this.bonusGold || 0)) * this.goldMul);
+    const gold = Math.floor((this.kills / 6 + mins * 6 + this.bossesKilled * 60 + (won ? 150 : 0) + (this.bonusGold || 0) + this.coins * 2) * this.goldMul);
     return {
-      won, time: this.t, level: this.level, kills: this.kills, gold, bosses: this.bossesKilled,
+      won, time: this.t, level: this.level, kills: this.kills, gold, bosses: this.bossesKilled, zone: this.zoneReached, coins: this.coins,
       weapons: Object.entries(this.weapons).map(([id, l]) => ({ id, l, dmg: Math.round(this.dmgBy[id] || 0) })).sort((a, b) => b.dmg - a.dmg),
     };
   }
@@ -474,7 +540,19 @@ export class Game {
     const vw = W / zoom, vh = H / zoom;
     const cx = this.cam.x - vw / 2 + sx, cy = this.cam.y - vh / 2 + sy;
     ctx.save(); ctx.scale(zoom, zoom); ctx.translate(-cx, -cy);
-    drawFloor(ctx, cx, cy, vw, vh, time);
+    this.view = { cx, cy, vw, vh };
+    drawZoneFloor(ctx, cx, cy, vw, vh, time, this.zone);
+    // hazard warnings
+    for (const w of this.hz.warn) {
+      const k = 1 - w.t / w.max, col = w.kind === 'geyser' ? '251,146,60' : '167,139,250';
+      ctx.fillStyle = `rgba(${col},${.08 + k * .22})`; ctx.beginPath(); ctx.arc(w.x, w.y, w.r, 0, TAU); ctx.fill();
+      ctx.strokeStyle = `rgba(${col},${.5 + .5 * Math.sin(time * 20)})`; ctx.lineWidth = 2; ctx.setLineDash([6, 6]); ctx.beginPath(); ctx.arc(w.x, w.y, w.r, 0, TAU); ctx.stroke(); ctx.setLineDash([]);
+      ctx.beginPath(); ctx.arc(w.x, w.y, w.r * k, 0, TAU); ctx.stroke();
+      if (w.kind === 'meteor') { ctx.fillStyle = '#c4b5fd'; const mx = w.x + 260 * (1 - k), my = w.y - 420 * (1 - k); ctx.fillRect(mx - 6, my - 6, 12, 12); ctx.fillStyle = 'rgba(196,181,253,.4)'; ctx.fillRect(mx, my - 24, 8, 18); }
+    }
+    // ambient zone particles
+    for (const a of this.ambient) { ctx.globalAlpha = Math.max(0, Math.min(1, a.life / a.max * 2)) * (a.tw ? .4 + .6 * Math.abs(Math.sin(time * 4 + a.x)) : 1); ctx.fillStyle = a.c; ctx.fillRect(a.x, a.y, a.s, a.s); }
+    ctx.globalAlpha = 1;
     const inView = (x, y, m = 60) => x > cx - m && x < cx + vw + m && y > cy - m && y < cy + vh + m;
 
     // firewall aura
@@ -505,13 +583,22 @@ export class Game {
       ctx.drawImage(img, e.x - w / 2, e.y - h / 2, w, h);
       if (!e.boss && e.hp < e.maxHp && (e.elite || e.type === 'tank')) { ctx.fillStyle = '#1e293b'; ctx.fillRect(e.x - 16, e.y - e.r - 12, 32, 4); ctx.fillStyle = e.elite ? '#fbbf24' : '#fb7185'; ctx.fillRect(e.x - 16, e.y - e.r - 12, 32 * Math.max(0, e.hp / e.maxHp), 4); }
     }
+    // cosmetic trail
+    for (const q of this.trail) {
+      ctx.globalAlpha = Math.max(0, q.life / q.max); ctx.fillStyle = q.c;
+      if (q.shape === 'heart') { ctx.fillRect(q.x - 3, q.y - 2, 2, 2); ctx.fillRect(q.x + 1, q.y - 2, 2, 2); ctx.fillRect(q.x - 3, q.y, 6, 2); ctx.fillRect(q.x - 1, q.y + 2, 2, 2); }
+      else if (q.shape === 'bubble') { ctx.strokeStyle = q.c; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(q.x, q.y, q.s, 0, TAU); ctx.stroke(); }
+      else ctx.fillRect(q.x - q.s / 2, q.y - q.s / 2, q.s, q.s);
+    }
+    ctx.globalAlpha = 1;
     // player
     {
       const set = S.cat, fr = p.moving ? Math.floor(p.anim) % 2 : 0;
       const img = p.inv > 0 && Math.floor(time * 20) % 2 ? set.f : (p.face < 0 ? set.l : set.r)[fr];
       ctx.fillStyle = 'rgba(0,0,0,.4)'; ctx.beginPath(); ctx.ellipse(p.x, p.y + 14, 16, 5, 0, 0, TAU); ctx.fill();
       const bob = p.moving ? Math.abs(Math.sin(p.anim * .5)) * -2 : Math.sin(time * 3) * 1;
-      ctx.drawImage(img, p.x - img.width / 2, p.y - img.height / 2 + bob);
+      ctx.drawImage(img, p.x - img.width / 2, p.y - img.height / 2 + bob - (img.height > 60 ? 7.5 : 0));
+      if (S.pet) { const pi = (this.pet.face < 0 ? S.pet.l : S.pet.r); ctx.drawImage(pi, this.pet.x - pi.width / 2, this.pet.y - pi.height / 2 + Math.sin(time * 4) * 3); }
       // hp bar under cat
       const hw = 34; ctx.fillStyle = '#0f172a'; ctx.fillRect(p.x - hw / 2 - 1, p.y + 20, hw + 2, 6);
       ctx.fillStyle = p.hp / p.maxHp > .3 ? '#4ade80' : '#fb7185'; ctx.fillRect(p.x - hw / 2, p.y + 21, hw * Math.max(0, p.hp / p.maxHp), 4);
