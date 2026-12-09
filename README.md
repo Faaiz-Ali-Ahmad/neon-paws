@@ -65,5 +65,13 @@ python -m http.server 8000   # ES modules need a local server
 # open http://localhost:8000
 ```
 
+
+🚀 Liked this? Try my other game, **[Space Fighter](https://faaiz-ali-ahmad.github.io/Space-Fighter-Game/)**: a neon arcade shooter.
+
 ---
-<div align="center">Made by <b><a href="https://github.com/Faaiz-Ali-Ahmad">Faaiz Ali Ahmad</a></b> · Also play <a href="https://faaiz-ali-ahmad.github.io/Space-Fighter-Game/">Space Fighter</a></div>
+
+<div align="center">
+
+Made by **[Faaiz Ali Ahmad](https://github.com/Faaiz-Ali-Ahmad)** · [Portfolio](https://faaiz-ali-ahmad-portfolio.vercel.app) · [Pixel room](https://faaiz-ali-ahmad.github.io/) · [LinkedIn](https://www.linkedin.com/in/faaiz-ali-ahmad/) · [Let's collaborate](https://faaiz-ali-ahmad.github.io/Faaiz-Ali-Ahmad/)
+
+</div>
