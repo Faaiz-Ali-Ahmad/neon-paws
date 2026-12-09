@@ -6,6 +6,7 @@ export const Input = {
 
   init(canvas, onAny) {
     addEventListener('keydown', e => {
+      if (e.altKey || e.ctrlKey || e.metaKey) return; // leave browser shortcuts (Alt+← back, etc.) alone
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
       if (!this.keys[e.code]) this.pressed.add(e.code);
       this.keys[e.code] = true; onAny();
